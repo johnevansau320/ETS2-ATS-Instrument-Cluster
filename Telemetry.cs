@@ -82,7 +82,7 @@ public static class TelemetryParser
 public sealed class TelemetryClient : IDisposable
 {
     // no proxy lookup: it can stall a request to the local server for seconds
-    readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) }) { Timeout = TimeSpan.FromSeconds(3) };
+    readonly HttpClient http = TsGpsDevice.Apply(new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) }) { Timeout = TimeSpan.FromSeconds(3) });
     readonly CancellationTokenSource stop = new();
     public Func<string> Host = () => "127.0.0.1:31377";
     public event Action<Truck>? Updated;
@@ -101,15 +101,16 @@ public sealed class TelemetryClient : IDisposable
                 if (host.Length == 0) host = "127.0.0.1:31377";
                 if (!host.Contains(':')) host += ":31377";
                 if (!host.StartsWith("http", StringComparison.OrdinalIgnoreCase)) host = "http://" + host;
-                string json = await http.GetStringAsync(host.TrimEnd('/') + "/api/ets2/telemetry", stop.Token);
+                using var resp = await http.GetAsync(host.TrimEnd('/') + "/api/ets2/telemetry", stop.Token);
+                string json = await TsGpsDevice.ReadAsync(resp, stop.Token);
                 var tr = TelemetryParser.Parse(json);
                 Status?.Invoke(tr.Connected ? "" : "Waiting for the game");
                 Updated?.Invoke(tr);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
-            catch (Exception)
+            catch (Exception e)
             {
-                Status?.Invoke("Telemetry server not reachable");
+                Status?.Invoke(e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden } ? e.Message : "Telemetry server not reachable");
                 Updated?.Invoke(new Truck());
                 delay = 1000;
             }

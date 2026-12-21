@@ -115,14 +115,15 @@ class TelemetryClient(private val host: () -> String, private val onTruck: (Truc
                     if (!h.startsWith("http", ignoreCase = true)) h = "http://$h"
                     val c = URL(h.trimEnd('/') + "/api/ets2/telemetry").openConnection() as HttpURLConnection
                     c.connectTimeout = 1500; c.readTimeout = 2000
-                    val body = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+                    TsGpsDevice.apply(c)
+                    val body = try { TsGpsDevice.read(c) } finally { c.disconnect() }
                     val tr = TelemetryParser.parse(body)
                     onStatus(if (tr.connected) "" else "Waiting for the game")
                     onTruck(tr)
                 } catch (e: InterruptedException) {
                     return@Thread
                 } catch (e: Exception) {
-                    onStatus("Telemetry server not reachable")
+                    onStatus(if (e is TsGpsDevice.Refused) e.message ?: "" else "Telemetry server not reachable")
                     onTruck(Truck())
                     delay = 1000
                 }
